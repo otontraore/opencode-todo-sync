@@ -31,7 +31,7 @@ export interface AuditResult {
   proposal: TodoDocument
 }
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", ".cache", "vendor", ".venv"])
+const SKIP_DIRS = new Set(["node_modules", ".git", ".opencode", "dist", "build", ".next", ".cache", "vendor", ".venv", "target"])
 
 /** Recursive filesystem walk - used as a fallback when the repo is not git-tracked. */
 export function fsListFiles(root: string): string[] {
@@ -55,6 +55,45 @@ export function fsListFiles(root: string): string[] {
   }
   walk(root)
   return out
+}
+
+/** Most recently modified file in the worktree (project state dirs excluded). */
+export function findLastModifiedFile(
+  root: string,
+): { path: string; mtime: string } | null {
+  let bestAbs: string | null = null
+  let bestMtime = -Infinity
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue
+        walk(full)
+      } else if (entry.isFile()) {
+        try {
+          const mtime = fs.statSync(full).mtimeMs
+          if (mtime > bestMtime) {
+            bestMtime = mtime
+            bestAbs = full
+          }
+        } catch {
+          /* ignore unreadable files */
+        }
+      }
+    }
+  }
+  walk(root)
+  if (bestAbs === null) return null
+  return {
+    path: path.relative(root, bestAbs).split(path.sep).join("/"),
+    mtime: new Date(bestMtime).toISOString(),
+  }
 }
 
 interface ManifestRule {

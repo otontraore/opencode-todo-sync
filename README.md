@@ -35,7 +35,53 @@ One strict, versioned JSON file per project (`.opencode/todo.json`) is the **sin
 
 ## Install
 
-### 1. From npm (recommended)
+### Quick start (clone + command, copy-paste)
+
+**macOS / Linux** (PowerShell bash):
+
+```bash
+mkdir -p ~/.config/opencode/plugins ~/.config/opencode/command
+git clone --depth 1 https://github.com/otontraore/opencode-todo-sync ~/.config/opencode/plugins/opencode-todo-sync
+cp ~/.config/opencode/plugins/opencode-todo-sync/command/OTON.md ~/.config/opencode/command/OTON.md
+```
+
+**Windows PowerShell:**
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\opencode\plugins","$env:USERPROFILE\.config\opencode\command" | Out-Null
+git clone --depth 1 https://github.com/otontraore/opencode-todo-sync "$env:USERPROFILE\.config\opencode\plugins\opencode-todo-sync"
+Copy-Item "$env:USERPROFILE\.config\opencode\plugins\opencode-todo-sync\command\OTON.md" "$env:USERPROFILE\.config\opencode\command\OTON.md"
+```
+
+**Prerequisites:** [git](https://git-scm.com), OpenCode (the folder layout above is the standard `~/.config/opencode/`).
+
+Then **restart OpenCode.**
+
+Verify with the chat command:
+
+```
+/OTON
+```
+
+You should see `Plugin opencode-todo-sync : integre et fonctionnel` together with a project summary. `/OTON stat` adds the full report (last usage, last modified file, remaining todos, coherence verdict). There is nothing else to configure - the plugin auto-discovers itself from the `plugins/` folder and seeds `.opencode/todo.json` on first use.
+You may rename the `/OTON` command by editing `~/.config/opencode/command/OTON.md` (e.g. `TODO.md`) or adding your own command in the project's `.opencode/command/` folder.
+
+### Per-project clone (no global install)
+
+Add `.opencode/command/OTON.md` to your project and clone the plugin into the project's `.opencode/plugin/` folder (relative to the project root), or reference it from `opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [".opencode/plugin/opencode-todo-sync"]
+}
+```
+
+### From a Release zip (no git)
+
+Download `opencode-todo-sync.zip` from the [Releases](https://github.com/otontraore/opencode-todo-sync/releases) page (tagged `v*`), then unzip it into `~/.config/opencode/plugins/opencode-todo-sync/`. The zip contains `src/` only - install the plugin as-is, no build step required.
+
+### From npm (after this project is published)
 
 Add it to your **global** config so it applies to every project:
 
@@ -69,15 +115,6 @@ With options:
 ```
 
 > **Restart OpenCode after install.** Config and plugins are loaded once at startup. Requires Node 18+ / Bun (OpenCode bundles its own).
-
-### 2. Local development
-
-Clone this repo and drop it into OpenCode's global plugin directory (auto-discovery):
-
-```bash
-git clone https://github.com/otontraore/opencode-todo-sync
-cp -r opencode-todo-sync ~/.config/opencode/plugins/opencode-todo-sync
-```
 
 ---
 
@@ -117,8 +154,18 @@ The agent changes state **only** through these tools. Each validates input again
 | `todo_update` | Update a task: `status`, `priority`, `text`, `tags`, `labels`, `phase_id`, estimates. |
 | `todo_done` | Mark a task `completed`, promote the next highest-priority `pending` task to `in_progress`, set `current_focus`, log history. |
 | `todo_audit` | Deterministic repo scan → proposed plan. `apply: true` replaces the plan/tasks with the proposal. |
+| `todo_stat` | Deterministic health report: last usage (mtime + `last_updated`), last modified file, remaining todos and a **coherence / up-to-date verdict** (schema, enums, unique ids, phase references, plan-sync) - used by `/OTON stat`, so the "everything is coherent" verdict is computed by code, never by the model's judgement. |
 
 ---
+
+## Chat commands
+
+| Command | What it does |
+| --- | --- |
+| `/OTON` | Short report: calls `todo_stat` + `todo_read`, confirms the plugin is wired in, summarizes the project (stack, plan phase, current focus, task statuses). |
+| `/OTON stat` | Adds the full block: last usage (date/time), last modified file, all remaining todos (priority + phase), coherence verdict, up-to-date flag. |
+
+The command lives at `command/OTON.md` in this repo (and in `~/.config/opencode/command/OTON.md` after the Quick start). Customize or rename it freely - add `TODO.md` variants, add your own arguments, or translate the prompt.
 
 ## JSON schema
 
@@ -192,9 +239,12 @@ import { sanitizeDocument, isTodoDocument } from "opencode-todo-sync/schema"
 npm install        # or: bun install
 npm run typecheck  # strict TypeScript check
 npm run build      # compile to dist/
+npm test           # smoke tests (node >= 18, uses tsx --test)
 ```
 
-Releasing to npm: push a `v*` tag (e.g. `v0.1.0`); the [publish workflow](.github/workflows/publish.yml) builds and publishes automatically using the `NPM_TOKEN` secret.
+Releasing:
+- Push a `v*` tag (e.g. `v0.1.0`): the [release workflow](.github/workflows/release.yml) typechecks, tests, builds, assembles `opencode-todo-sync.zip` (src + dist + README + LICENSE) and creates a GitHub Release with the zip and npm tarball attached.
+- npm publishing uses the [publish workflow](.github/workflows/publish.yml) and the `NPM_TOKEN` secret once the package is published at `opencode-todo-sync`.
 
 Zero runtime dependencies.
 

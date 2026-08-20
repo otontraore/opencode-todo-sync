@@ -95,6 +95,60 @@ export function nextTaskId(doc: Pick<TodoDocument, "tasks">): number {
   return Math.max(0, ...doc.tasks.map((t) => t.id)) + 1
 }
 
+export interface CoherenceCheck {
+  ok: boolean
+  issues: string[]
+}
+
+/**
+ * Deterministic coherence/health report for a document.
+ * Verifies schema version, enum values, unique ids, phase references and
+ * history shape. Used by `todo_stat` so the "plan & todos are coherent and
+ * up to date" verdict is computed by code, never by the model's judgement.
+ */
+export function checkCoherence(doc: TodoDocument): CoherenceCheck {
+  const issues: string[] = []
+  if (doc.schema_version !== TODO_VERSION) {
+    issues.push(`schema_version is ${doc.schema_version}, expected ${TODO_VERSION}`)
+  }
+  if (!isString(doc.metadata.project) || !doc.metadata.project.trim()) {
+    issues.push("metadata.project is missing")
+  }
+  if ((TODO_STAGES as readonly string[]).indexOf(doc.metadata.stage) === -1) {
+    issues.push(`metadata.stage is invalid: ${String(doc.metadata.stage)}`)
+  }
+
+  const phaseIds = new Set(doc.plan.map((p) => p.id))
+  const seenIds = new Set<number>()
+  for (const t of doc.tasks) {
+    if (seenIds.has(t.id)) issues.push(`duplicate task id: ${t.id}`)
+    seenIds.add(t.id)
+    if ((TODO_STATUSES as readonly string[]).indexOf(t.status) === -1) {
+      issues.push(`task #${t.id}: invalid status ${String(t.status)}`)
+    }
+    if ((TODO_PRIORITIES as readonly string[]).indexOf(t.priority) === -1) {
+      issues.push(`task #${t.id}: invalid priority ${String(t.priority)}`)
+    }
+    if (t.phase_id !== null && !phaseIds.has(t.phase_id)) {
+      issues.push(`task #${t.id}: phase_id ${t.phase_id} does not exist in plan`)
+    }
+  }
+
+  for (const p of doc.plan) {
+    if ((TODO_STATUSES as readonly string[]).indexOf(p.status) === -1) {
+      issues.push(`phase #${p.id}: invalid status ${String(p.status)}`)
+    }
+  }
+
+  for (const h of doc.history) {
+    if (!isString(h.ts) || !isString(h.event)) {
+      issues.push("history entry missing ts/event")
+    }
+  }
+
+  return { ok: issues.length === 0, issues }
+}
+
 export function createDefaultTodo(projectName: string, branch: string | null): TodoDocument {
   const now = new Date().toISOString()
   const phase = makePhase(1, "Architecture & Audit", "in_progress")

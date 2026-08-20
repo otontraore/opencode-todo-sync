@@ -4,9 +4,9 @@ import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 
-import { createDefaultTodo, makeTask, nextTaskId, sanitizeDocument } from "../src/schema"
+import { checkCoherence, createDefaultTodo, makeTask, nextTaskId, sanitizeDocument } from "../src/schema"
 import { ensureGitIgnoreLocal, gitBranch, loadDocument, saveDocument } from "../src/todo-file"
-import { fsListFiles, runAudit } from "../src/audit"
+import { findLastModifiedFile, fsListFiles, runAudit } from "../src/audit"
 
 function makeFakeRepo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-sync-test-"))
@@ -68,6 +68,61 @@ test("loadDocument creates file, detects branch and respects ignoreMode", () => 
   assert.equal(again.doc.tasks.length, doc.tasks.length)
   assert.ok(fs.existsSync(storedPath))
   assert.match(fs.readFileSync(storedPath, "utf8"), /"schema_version": 1/)
+})
+
+test("checkCoherence reports clean doc as ok and flags corruption", () => {
+  const doc = createDefaultTodo("my-app", "main")
+  assert.equal(checkCoherence(doc).ok, true)
+
+  doc.schema_version = 99
+  doc.tasks.push({ ...makeTask({ text: "Orphan" }, 1), phase_id: 404 })
+  doc.tasks.push({ ...makeTask({ text: "Dup id", status: "bogus" as never }, 1) })
+  doc.plan[0]!.status = "nope" as typeof doc.plan[0].status
+  const report = checkCoherence(doc)
+  assert.equal(report.ok, false)
+  assert.ok(report.issues.some((i) => i.includes("schema_version")))
+  assert.ok(report.issues.some((i) => i.includes("phase_id 404")))
+  assert.ok(report.issues.some((i) => i.includes("duplicate task id")))
+  assert.ok(report.issues.some((i) => i.includes("invalid status")))
+})
+
+test("findLastModifiedFile skips project-state dirs and reports newest file", () => {
+  const dir = makeFakeRepo()
+  const target = path.join(dir, "src", "index.ts")
+  fs.writeFileSync(target, "export const ping = 2\n")
+  const later = new Date(Date.now() + 60_000)
+  fs.utimesSync(target, later, later)
+  const result = findLastModifiedFile(dir)
+  assert.ok(result)
+  assert.equal(result.path, "src/index.ts")
+  assert.ok(!result.path.includes("node_modules"))
+  assert.ok(!result.path.includes(".opencode"))
+  assert.ok(!Number.isNaN(Date.parse(result.mtime)))
+})
+
+test("todo_stat tool returns a coherent, fresh report", async () => {
+  const dir = makeFakeRepo()
+  ensureGitIgnoreLocal(dir)
+  const { doc, storedPath } = loadDocument(dir)
+  doc.tasks = []
+  doc.metadata.stage = "implementing"
+  doc.tasks.push({ ...makeTask({ text: "Build the thing", priority: "high" }, 1), status: "in_progress" })
+  doc.metadata.current_focus = "Build the thing"
+  saveDocument(dir, storedPath, doc)
+
+  const { makeTools } = await import("../src/tools")
+  const tools = makeTools({})
+  const stat = JSON.parse(await tools.todo_stat.execute({}, { directory: dir } as never))
+
+  assert.equal(stat.tool, "todo_stat")
+  assert.equal(stat.tasks.in_progress, 1)
+  assert.equal(stat.tasks.total, 1)
+  assert.equal(stat.remaining[0].id, 1)
+  assert.equal(stat.coherence.ok, true)
+  assert.equal(stat.up_to_date, true)
+  assert.ok(stat.last_usage.last_updated)
+  assert.ok(stat.last_modified_file)
+  assert.ok(!Number.isNaN(Date.parse(stat.last_usage.file_mtime)))
 })
 
 test("runAudit detects stack and facts deterministically", async () => {

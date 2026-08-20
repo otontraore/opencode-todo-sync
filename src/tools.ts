@@ -4,7 +4,9 @@
  * schema in code before touching the file.
  */
 import { tool } from "@opencode-ai/plugin"
+import * as fs from "node:fs"
 import {
+  checkCoherence,
   makeTask,
   nextTaskId,
   TODO_PRIORITIES,
@@ -13,7 +15,7 @@ import {
   type TodoStatus,
 } from "./schema"
 import { appendHistory, loadDocument, saveDocument, type TodoFileOptions } from "./todo-file"
-import { fsListFiles, runAudit, type AuditLanguage } from "./audit"
+import { findLastModifiedFile, fsListFiles, runAudit, type AuditLanguage } from "./audit"
 
 const statusEnum = tool.schema.enum([...TODO_STATUSES] as [TodoStatus, ...TodoStatus[]])
 const priorityEnum = tool.schema.enum([...TODO_PRIORITIES] as [TodoPriority, ...TodoPriority[]])
@@ -204,7 +206,68 @@ export function makeTools(opts: BaseOptions) {
     },
   })
 
-  return { todo_read, todo_add, todo_update, todo_done, todo_audit }
+  const todo_stat = tool({
+    description:
+      "Compute a deterministic health report: last usage, last modified file, remaining tasks and a coherence/up-to-date verdict. Used by the /OTON command.",
+    args: {},
+    async execute(_args, context) {
+      const dir = context.directory || process.cwd()
+      const { doc, storedPath } = loadDocument(dir, optsForFile)
+      const lastModifiedFile = findLastModifiedFile(dir)
+      const coherence = checkCoherence(doc)
+
+      let fileMtime: string | null = null
+      try {
+        fileMtime = new Date(fs.statSync(storedPath).mtimeMs).toISOString()
+      } catch {
+        /* todo file may not exist yet */
+      }
+
+      const remaining = doc.tasks
+        .filter((t) => t.status === "pending" || t.status === "in_progress" || t.status === "blocked")
+        .sort((a, b) => {
+          const rank: Record<TodoPriority, number> = { high: 0, medium: 1, low: 2 }
+          return rank[a.priority] - rank[b.priority] || a.id - b.id
+        })
+        .map((t) => ({
+          id: t.id,
+          text: t.text,
+          status: t.status,
+          priority: t.priority,
+          phase_id: t.phase_id,
+        }))
+
+      const countBy = (s: TodoStatus) => doc.tasks.filter((t) => t.status === s).length
+
+      return JSON.stringify(
+        {
+          tool: "todo_stat",
+          project: doc.metadata.project,
+          branch: doc.metadata.branch,
+          file: storedPath,
+          last_usage: {
+            file_mtime: fileMtime,
+            last_updated: doc.metadata.last_updated,
+          },
+          last_modified_file: lastModifiedFile,
+          tasks: {
+            total: doc.tasks.length,
+            pending: countBy("pending"),
+            in_progress: countBy("in_progress"),
+            completed: countBy("completed"),
+            blocked: countBy("blocked"),
+          },
+          remaining,
+          coherence,
+          up_to_date: coherence.ok,
+        },
+        null,
+        2,
+      )
+    },
+  })
+
+  return { todo_read, todo_add, todo_update, todo_done, todo_audit, todo_stat }
 }
 
 export type TodoTools = ReturnType<typeof makeTools>
