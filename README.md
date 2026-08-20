@@ -35,14 +35,28 @@ One strict, versioned JSON file per project (`.opencode/todo.json`) is the **sin
 
 ## Install
 
+### How local plugins are loaded
+
+OpenCode auto-discovers plugin **files** (not folders) in `~/.config/opencode/plugins/*.ts` / `*.js`. A cloned plugin folder is loaded through a **path reference** in the config: `"plugin": ["C:/path/to/opencode-todo-sync"]` (absolute path or `file://` URL). The folder must contain a `package.json` with `"main": "./src/index.ts"` (already the case here), and the plugin needs `@opencode-ai/plugin` resolvable from `~/.config/opencode/node_modules`.
+
 ### Quick start (clone + command, copy-paste)
 
-**macOS / Linux** (PowerShell bash):
+**macOS / Linux** (bash):
 
 ```bash
 mkdir -p ~/.config/opencode/plugins ~/.config/opencode/command
 git clone --depth 1 https://github.com/otontraore/opencode-todo-sync ~/.config/opencode/plugins/opencode-todo-sync
 cp ~/.config/opencode/plugins/opencode-todo-sync/command/OTON.md ~/.config/opencode/command/OTON.md
+
+# Register the folder + give it access to @opencode-ai/plugin
+cat >> ~/.config/opencode/opencode.json <<'EOF'
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": ["$HOME/.config/opencode/plugins/opencode-todo-sync"]
+}
+EOF
+printf '{"name":"opencode-global","private":true,"dependencies":{"@opencode-ai/plugin":"^1.15.10"}}\n' > ~/.config/opencode/package.json
+cd ~/.config/opencode && npm install
 ```
 
 **Windows PowerShell:**
@@ -51,9 +65,17 @@ cp ~/.config/opencode/plugins/opencode-todo-sync/command/OTON.md ~/.config/openc
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\opencode\plugins","$env:USERPROFILE\.config\opencode\command" | Out-Null
 git clone --depth 1 https://github.com/otontraore/opencode-todo-sync "$env:USERPROFILE\.config\opencode\plugins\opencode-todo-sync"
 Copy-Item "$env:USERPROFILE\.config\opencode\plugins\opencode-todo-sync\command\OTON.md" "$env:USERPROFILE\.config\opencode\command\OTON.md"
+
+# Register the folder + give it access to @opencode-ai/plugin
+$pluginPath = "$env:USERPROFILE\.config\opencode\plugins\opencode-todo-sync"
+@{ '$schema' = 'https://opencode.ai/config.json'; plugin = @($pluginPath) } | ConvertTo-Json | Set-Content "$env:USERPROFILE\.config\opencode\opencode.json" -Encoding utf8
+'{ "name": "opencode-global", "private": true, "dependencies": { "@opencode-ai/plugin": "^1.15.10" } }' | Set-Content "$env:USERPROFILE\.config\opencode\package.json" -Encoding utf8
+Push-Location "$env:USERPROFILE\.config\opencode"; npm install; Pop-Location
 ```
 
-**Prerequisites:** [git](https://git-scm.com), OpenCode (the folder layout above is the standard `~/.config/opencode/`).
+The PowerShell snippet **overwrites** `opencode.json` with the plugin entry - merge it into your existing config by hand if you already have one (just add the `plugin` array). Same for creating `package.json` if it already exists (add the dependency).
+
+**Prerequisites:** [git](https://git-scm.com), [Node.js 18+](https://nodejs.org) (or Bun), OpenCode.
 
 Then **restart OpenCode.**
 
@@ -63,12 +85,12 @@ Verify with the chat command:
 /OTON
 ```
 
-You should see `Plugin opencode-todo-sync : integre et fonctionnel` together with a project summary. `/OTON stat` adds the full report (last usage, last modified file, remaining todos, coherence verdict). There is nothing else to configure - the plugin auto-discovers itself from the `plugins/` folder and seeds `.opencode/todo.json` on first use.
+You should see `Plugin opencode-todo-sync : integre et fonctionnel` together with a project summary. `/OTON stat` adds the full report (last usage, last modified file, remaining todos, coherence verdict). The plugin creates and seeds `.opencode/todo.json` on first use in each project.
 You may rename the `/OTON` command by editing `~/.config/opencode/command/OTON.md` (e.g. `TODO.md`) or adding your own command in the project's `.opencode/command/` folder.
 
-### Per-project clone (no global install)
+### Per-project clone
 
-Add `.opencode/command/OTON.md` to your project and clone the plugin into the project's `.opencode/plugin/` folder (relative to the project root), or reference it from `opencode.json`:
+Clone the plugin into the project's `.opencode/plugin/opencode-todo-sync/` folder and register it in the project's `opencode.json`, then create `.opencode/package.json` for the dependency:
 
 ```json
 {
@@ -77,9 +99,15 @@ Add `.opencode/command/OTON.md` to your project and clone the plugin into the pr
 }
 ```
 
+```json
+{ "name": "project-opencode", "private": true, "dependencies": { "@opencode-ai/plugin": "^1.15.10" } }
+```
+
+Also copy `command/OTON.md` into `.opencode/command/OTON.md`. OpenCode runs dependency install at startup; `npm install` in `.opencode/` also works.
+
 ### From a Release zip (no git)
 
-Download `opencode-todo-sync.zip` from the [Releases](https://github.com/otontraore/opencode-todo-sync/releases) page (tagged `v*`), then unzip it into `~/.config/opencode/plugins/opencode-todo-sync/`. The zip contains `src/` only - install the plugin as-is, no build step required.
+Download `opencode-todo-sync.zip` from the [Releases](https://github.com/otontraore/opencode-todo-sync/releases) page (tagged `v*`), unzip it into `~/.config/opencode/plugins/opencode-todo-sync/`, then follow the config + `package.json` + install steps above. The zip contains `src/` only - the plugin runs from source, no build step required.
 
 ### From npm (after this project is published)
 
