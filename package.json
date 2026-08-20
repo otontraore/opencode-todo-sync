@@ -1,0 +1,52 @@
+{
+  "name": "opencode-todo-sync",
+  "version": "0.1.0",
+  "description": "Persistent anti-gravity plan & todo sync for OpenCode. Strict JSON schema, deterministic custom tools (todo_read/add/update/done/audit), zero-hallucination session reset & compaction. Inspired by Antigravity and GitHub Copilot.",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "plugin",
+    "todo",
+    "plan",
+    "tasks",
+    "task-management",
+    "ai",
+    "agent",
+    "persistence",
+    "antigravity",
+    "copilot"
+  ],
+  "license": "MIT",
+  "author": "OTON TRAORE <otontraore@users.noreply.github.com>",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "import": "./dist/schema.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@opencode-ai/plugin": "^1.15.10",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  }
+}
